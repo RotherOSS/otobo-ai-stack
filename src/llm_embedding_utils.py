@@ -363,7 +363,7 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
                 for doc in splits:
                     if content_set.source_id:
                         doc.metadata["source_id"] = content_set.source_id
-                    if batch_input.has_labels and idx < len(labels):
+                    if batch_input.has_labels and idx < len(labels) and labels[idx]:
                         doc.metadata["label"] = labels[idx][0]  # todo/WARNING: Currently only single labels are supported, so the first label in a list is used. Extend filter logic later
 
                 embed_docs.extend(splits)
