@@ -187,7 +187,7 @@ async def query_embeddings(retrieve: QueryInput):
         return results
 
     except Exception as e:
-        logger.error(f"Error asynch. querying embeddings: {e}")
+        logger.exception(f"Error asynch. querying embeddings from {collection_name}: {e}")
         return {"success": False, "error": str(e)}
 
 
@@ -293,7 +293,7 @@ async def put_embeddings(insert_input: IngestInput):
         return {"success": True}
 
     except Exception as e:
-        logger.error(f"Error inserting embeddings: {e}")
+        logger.exception(f"Error inserting embeddings into {collection_name} for source_id={insert_input.source_id}: {e}")
         return {"success": False, "error": str(e)}
 
 
@@ -377,7 +377,7 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
             vec_ids = []
             if embed_docs:
                 embed_store = get_vectorstore(with_embedding=True, collection_name=collection_name)
-                logger.info( f"embedding into {collection_name} : {embed_docs}" )
+                logger.debug( f"embedding into {collection_name} : {embed_docs}" )
                 vec_ids = await embed_store.aadd_documents(embed_docs)
 
             # Replace the old entries only after the embedding succeeded
@@ -402,7 +402,7 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
         return {"success": True}
 
     except Exception as e:
-        logger.exception(f"Error inserting embeddings: {e}")
+        logger.exception(f"Error inserting embeddings into {collection_name} for source_ids={[c.source_id for c in batch_input.content]}: {e}")
         return {"success": False, "error": str(e)}
 
 #
@@ -503,5 +503,5 @@ async def delete_embeddings_by_id(delete: DeleteInput):
         }
 
     except Exception as e:
-        logger.error(f"Error deleting embeddings for source_ids={getattr(delete, 'source_ids', None)}: {e}")
+        logger.exception(f"Error deleting embeddings for source_ids={getattr(delete, 'source_ids', None)} from {delete.type}: {e}")
         return {"success": False, "error": str(e)}

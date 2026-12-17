@@ -188,7 +188,7 @@ async def put(embeds: IngestInput):
     dependencies=[Depends(get_api_key)],
 )
 async def purge():
-    logger.error(f"purge all");
+    logger.info("purge all")
     return await purge_vectorstore(True)
 
 # purge the a collection from vector store + database
@@ -199,7 +199,7 @@ async def purge():
     dependencies=[Depends(get_api_key)],
 )
 async def purge_named_collection(collection_name):
-    logger.error(f"purge collection {collection_name}")
+    logger.info(f"purge collection {collection_name}")
     return await purge_collection(True, collection_name)
 
 
