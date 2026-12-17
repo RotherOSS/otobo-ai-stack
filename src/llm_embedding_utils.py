@@ -234,31 +234,14 @@ async def put_embeddings(insert_input: IngestInput):
 
         pool = get_db_pool()
         async with pool.acquire() as conn:
-            vector_store = get_vectorstore(with_embedding=False, collection_name=collection_name)
-            await _purge_source_ids(conn, vector_store, collection_name, [insert_input.source_id])
-
-            if insert_input.store_fulltext:
-                if insert_input.fulltext_types:
-                    fulltext = "\n\n".join([f"{item.type}: {item.text}" for item in insert_input.content if
-                                            item.type in insert_input.fulltext_types])
-                else:
-                    fulltext = "\n\n".join([f"{item.type}: {item.text}" for item in insert_input.content])
-
-                await conn.execute(
-                    "INSERT INTO fulltext_documents (collection_name, source_id, text, labels) VALUES (%s, %s, %s, %s)",
-                    collection_name,
-                    insert_input.source_id,
-                    fulltext,
-                    json.dumps(insert_input.labels if insert_input.labels else [])
-                )
-
             # Select content types to embed (configurable)
             if insert_input.embed_content_types:
                 selected = [item.text for item in insert_input.content if item.type in insert_input.embed_content_types]
             else:
                 selected = [item.text for item in insert_input.content]
 
-            # Split into chunks and embed
+            # Split into chunks and embed first: if the embedding fails, the old entries stay untouched
+            vec_ids = []
             if selected:
                 text_splitter = RecursiveCharacterTextSplitter(
                     chunk_size=settings.embedding_chunk_size,
@@ -275,11 +258,38 @@ async def put_embeddings(insert_input: IngestInput):
 
                 embed_store = get_vectorstore(with_embedding=True, collection_name=collection_name)
                 vec_ids = await embed_store.aadd_documents(all_splits)
-                await conn.executemany(
-                    "INSERT INTO source_vector_index_map (collection_name, source_id, vector_id, labels) VALUES (%s, %s, %s, %s)",
-                    [(collection_name, source_id, vid, json.dumps(insert_input.labels or [])) for vid in vec_ids]
-                )
-                logger.debug(f"wrote to index map: {source_id}, {[vid for vid in vec_ids]}")
+
+            # Replace the old entries only after the embedding succeeded
+            vector_store = get_vectorstore(with_embedding=False, collection_name=collection_name)
+            try:
+                await _purge_source_ids(conn, vector_store, collection_name, [insert_input.source_id])
+
+                if insert_input.store_fulltext:
+                    if insert_input.fulltext_types:
+                        fulltext = "\n\n".join([f"{item.type}: {item.text}" for item in insert_input.content if
+                                                item.type in insert_input.fulltext_types])
+                    else:
+                        fulltext = "\n\n".join([f"{item.type}: {item.text}" for item in insert_input.content])
+
+                    await conn.execute(
+                        "INSERT INTO fulltext_documents (collection_name, source_id, text, labels) VALUES (%s, %s, %s, %s)",
+                        collection_name,
+                        insert_input.source_id,
+                        fulltext,
+                        json.dumps(insert_input.labels if insert_input.labels else [])
+                    )
+
+                if vec_ids:
+                    await conn.executemany(
+                        "INSERT INTO source_vector_index_map (collection_name, source_id, vector_id, labels) VALUES (%s, %s, %s, %s)",
+                        [(collection_name, source_id, vid, json.dumps(insert_input.labels or [])) for vid in vec_ids]
+                    )
+                    logger.debug(f"wrote to index map: {source_id}, {[vid for vid in vec_ids]}")
+            except Exception:
+                # Without their index map rows the new vectors could never be purged again, so remove them
+                if vec_ids:
+                    vector_store.delete(ids=vec_ids)
+                raise
         return {"success": True}
 
     except Exception as e:
@@ -299,11 +309,9 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
 
         pool = get_db_pool()
         async with pool.acquire() as conn:
-            vector_store = get_vectorstore(with_embedding=False, collection_name=collection_name)
             batch_source_ids = [content_set.source_id for content_set in batch_input.content]
-            await _purge_source_ids(conn, vector_store, collection_name, batch_source_ids)
 
-        # Optional fulltext storage
+        # Optional fulltext storage, written after the embedding succeeded
             if batch_input.store_fulltext:
                 fulltext_texts = []
                 source_ids = []
@@ -326,10 +334,7 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
                 if not labels:
                     labels = [[]] * len(fulltext_texts)
                 labels_json = [json.dumps(l) for l in labels]
-                await conn.executemany(
-                    "INSERT INTO fulltext_documents (collection_name, source_id, text, labels) VALUES (%s, %s, %s, %s)",
-                    [(collection_name, sid, text, lbl) for sid, text, lbl in zip(source_ids, fulltext_texts, labels_json)]
-                )
+                fulltext_rows = [(collection_name, sid, text, lbl) for sid, text, lbl in zip(source_ids, fulltext_texts, labels_json)]
             elif batch_input.has_labels:
                 for content_set in batch_input.content:
                     labels.append(content_set.labels)
@@ -368,13 +373,31 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
                 else:
                     labels_list.extend([[]] * len(splits))
 
-            embed_store = get_vectorstore(with_embedding=True, collection_name=collection_name)
-            logger.info( f"embedding into {collection_name} : {embed_docs}" )
-            vec_ids = await embed_store.aadd_documents(embed_docs)
-            await conn.executemany(
-                "INSERT INTO source_vector_index_map (collection_name, source_id, vector_id, labels) VALUES (%s, %s, %s, %s)",
-                [(collection_name, sid, vid, json.dumps(ll))for sid, vid, ll in zip(source_ids, vec_ids, labels_list)]
-            )
+            # Embed first: if the embedding fails, the old entries of these source IDs stay untouched
+            vec_ids = []
+            if embed_docs:
+                embed_store = get_vectorstore(with_embedding=True, collection_name=collection_name)
+                logger.info( f"embedding into {collection_name} : {embed_docs}" )
+                vec_ids = await embed_store.aadd_documents(embed_docs)
+
+            # Replace the old entries only after the embedding succeeded
+            vector_store = get_vectorstore(with_embedding=False, collection_name=collection_name)
+            try:
+                await _purge_source_ids(conn, vector_store, collection_name, batch_source_ids)
+                if batch_input.store_fulltext:
+                    await conn.executemany(
+                        "INSERT INTO fulltext_documents (collection_name, source_id, text, labels) VALUES (%s, %s, %s, %s)",
+                        fulltext_rows
+                    )
+                await conn.executemany(
+                    "INSERT INTO source_vector_index_map (collection_name, source_id, vector_id, labels) VALUES (%s, %s, %s, %s)",
+                    [(collection_name, sid, vid, json.dumps(ll))for sid, vid, ll in zip(source_ids, vec_ids, labels_list)]
+                )
+            except Exception:
+                # Without their index map rows the new vectors could never be purged again, so remove them
+                if vec_ids:
+                    vector_store.delete(ids=vec_ids)
+                raise
 
         return {"success": True}
 
