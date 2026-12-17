@@ -17,6 +17,7 @@ aiomysql==0.2.0
 # critical compatibility fixes
 numpy==1.26.4
 pydantic-core==2.27.2
+PyMySQL==1.2.3
 
 # dev dependencies (optional)
 langchain-cli==0.0.36
