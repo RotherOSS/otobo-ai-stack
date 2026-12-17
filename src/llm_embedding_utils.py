@@ -188,7 +188,7 @@ async def query_embeddings(retrieve: QueryInput):
 
     except Exception as e:
         logger.exception(f"Error asynch. querying embeddings from {collection_name}: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "error_type": type(e).__name__}
 
 
 @logger.catch(reraise=True)
@@ -294,7 +294,7 @@ async def put_embeddings(insert_input: IngestInput):
 
     except Exception as e:
         logger.exception(f"Error inserting embeddings into {collection_name} for source_id={insert_input.source_id}: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "error_type": type(e).__name__, "failed_source_ids": [insert_input.source_id]}
 
 
 @logger.catch(reraise=True)
@@ -403,7 +403,7 @@ async def put_embeddings_batch(batch_input: IngestInputBatch):
 
     except Exception as e:
         logger.exception(f"Error inserting embeddings into {collection_name} for source_ids={[c.source_id for c in batch_input.content]}: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "error_type": type(e).__name__, "failed_source_ids": [c.source_id for c in batch_input.content]}
 
 #
 # @logger.catch(reraise=True)
@@ -504,4 +504,4 @@ async def delete_embeddings_by_id(delete: DeleteInput):
 
     except Exception as e:
         logger.exception(f"Error deleting embeddings for source_ids={getattr(delete, 'source_ids', None)} from {delete.type}: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "error_type": type(e).__name__, "failed_source_ids": list(getattr(delete, "source_ids", None) or [])}
