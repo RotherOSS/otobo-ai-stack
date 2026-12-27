@@ -1,0 +1,178 @@
+# --
+# OTOBO is a web-based ticketing system for service organisations.
+# --
+# Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
+# --
+# This program is free software: you can redistribute it and/or modify it under
+# the terms of the GNU General Public License as published by the Free Software
+# Foundation, either version 3 of the License, or (at your option) any later version.
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+# --
+
+"""Checks of the verification step. They need no language model: pytest tests/"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
+import verification as v  # noqa: E402
+
+MAIL = """From: Eva Meier <eva.meier@meier-bau.example>
+Subject: Test
+
+Hallo, bitte anrufen.
+
+Eva Meier
+*Meier  Bau GmbH*
+Gartenweg 3, D-01067 Dresden, Deutschland
+Tel. +49 (0)351 / 0000-12
+> Maxim Zitat <maxim@zitat.example>
+"""
+
+
+def answer(requester=None, company=None, **other):
+    return {"is_forwarded": False, "requester": requester or {}, "company": company or {}, "other_people": [], **other}
+
+
+def test_complete():
+    result = v.build_proposal(answer(
+        dict(firstname="Eva", lastname="Meier", email="eva.meier@meier-bau.example", phone="+49 351 0000-12"),
+        dict(name="Meier Bau GmbH", street="Gartenweg 3", zip="01067", city="Dresden", country="Deutschland"),
+    ), MAIL, [])
+    assert result["CustomerUser"] == {
+        "UserFirstname": "Eva", "UserLastname": "Meier", "UserEmail": "eva.meier@meier-bau.example",
+        "UserLogin": "eva.meier@meier-bau.example", "UserPhone": "+49 351 0000-12",
+    }
+    assert result["CustomerCompany"] == {
+        "CustomerCompanyName": "Meier Bau GmbH", "CustomerCompanyStreet": "Gartenweg 3",
+        "CustomerCompanyZIP": "01067", "CustomerCompanyCity": "Dresden", "CustomerCompanyCountry": "Germany",
+    }
+    assert result["Hints"] == [] and result["Missing"] == {"CustomerUser": [], "CustomerCompany": []}
+
+
+@pytest.mark.parametrize("section, key, value, field", [
+    ("requester", "firstname", "Max", "UserFirstname"),       # only part of "Maxim"
+    ("requester", "title", "Frau", "UserTitle"),
+    ("requester", "email", "e.meier@meier-bau.example", "UserEmail"),
+    ("requester", "email", "meier@meier-bau.example", "UserEmail"),  # only part of an address
+    ("requester", "phone", "+49 351 0000-13", "UserPhone"),
+    ("requester", "phone", "12", "UserPhone"),
+    ("company", "name", "meier-bau", "CustomerCompanyName"),  # only within the mail address
+    ("company", "name", "Meier Bau AG", "CustomerCompanyName"),
+    ("company", "city", "Leipzig", "UserCity"),
+])
+def test_invented_values_are_dropped(section, key, value, field):
+    result = v.build_proposal(answer(**{section: {key: value}}), MAIL, [])
+    assert field not in {**result["CustomerUser"], **result["CustomerCompany"]}
+    assert {"Field": field, "Code": "NotInMail"} in result["Hints"]
+
+
+def test_mail_domain_is_no_website():
+    result = v.build_proposal(answer(company=dict(name="Meier Bau GmbH", website="meier-bau.example")), MAIL, [])
+    assert "CustomerCompanyURL" not in result["CustomerCompany"]
+
+
+def test_numbers():
+    requester = dict(phone="Tel. 0221 4710-230", mobile="0221 4710-230", fax="0221 4710-230 (Fax)")
+    result = v.build_proposal(answer(requester), "Telefon 0221 4710-230", [])
+    assert result["CustomerUser"] == {"UserPhone": "0221 4710-230"}
+    assert result["Hints"] == [{"Field": "UserFax", "Code": "NoFaxNumber"}]
+
+    requester = dict(phone="0171 3920012", mobile="0171 3920012", fax="0221 4710-99")
+    for label in ("Fax: ", "F ", "Telefax\n"):
+        result = v.build_proposal(answer(requester), f"0171 3920012\n{label}0221 4710-99", [])
+        assert result["CustomerUser"] == {"UserMobile": "0171 3920012", "UserFax": "0221 4710-99"}
+
+
+@pytest.mark.parametrize("number, field", [
+    ("0152 28817386", "UserMobile"), ("+49 (0) 171 3920045", "UserMobile"), ("+41 79 000 33 44", "UserMobile"),
+    ("069 90009-511", "UserPhone"), ("0751 0000-1", "UserPhone"), ("+41 44 000 11 22", "UserPhone"),
+])
+def test_mobile_number_as_phone(number, field):
+    assert v.build_proposal(answer(dict(phone=number)), number, [])["CustomerUser"] == {field: number}
+
+
+@pytest.mark.parametrize("value, expected", [("D-01067", "01067"), ("01067", "01067")])
+def test_zip_without_country(value, expected):
+    result = v.build_proposal(answer(company=dict(name="Meier Bau GmbH", zip=value)), MAIL, [])
+    assert result["CustomerCompany"]["CustomerCompanyZIP"] == expected
+
+
+def test_title_without_numbers():
+    mail = "From: Eva Meier (Amt 12) <eva.meier@meier-bau.example>\n\nDr. Eva Meier"
+    assert v.build_proposal(answer(dict(title="Amt 12")), mail, [])["CustomerUser"] == {}
+    assert v.build_proposal(answer(dict(title="Dr.")), mail, [])["CustomerUser"] == {"UserTitle": "Dr."}
+
+
+def test_own_address_and_sender():
+    requester = dict(email="maxim@zitat.example")
+    assert v.build_proposal(answer(requester), MAIL, [])["Hints"] == [{"Field": "UserEmail", "Code": "SenderDiffers"}]
+    requester = dict(firstname="Maxim", lastname="Zitat", email="maxim@zitat.example", phone="+49 351 0000-12")
+    result = v.build_proposal(answer(requester), MAIL, ["zitat.example"])
+    assert result["CustomerUser"] == {}
+    assert result["Hints"] == [{"Field": "UserEmail", "Code": "OwnDomain"}]
+
+
+def test_private_person_gets_the_address():
+    result = v.build_proposal(answer(company=dict(street="Gartenweg 3", zip="01067", city="Dresden")), MAIL, [])
+    assert result["CustomerUser"] == {"UserStreet": "Gartenweg 3", "UserZip": "01067", "UserCity": "Dresden"}
+    assert result["CustomerCompany"] == {}
+
+
+def test_other_people():
+    people = [
+        dict(name="Maxim Zitat", email="maxim@zitat.example"), dict(name="Eva Meier", email=""),
+        dict(name="Erfunden Person", email="x@y.example"), "kaputt",
+    ]
+    result = v.build_proposal(answer(dict(firstname="Eva", lastname="Meier"), other_people=people), MAIL, [])
+    assert result["OtherPeople"] == [{"Name": "Maxim Zitat", "Email": "maxim@zitat.example"}]
+
+
+@pytest.mark.parametrize("broken", [{}, {"requester": None, "company": []}, {"requester": {"email": 5}}])
+def test_broken_answers(broken):
+    result = v.build_proposal(broken, MAIL, [])
+    assert result["CustomerUser"] == {} and result["CustomerCompany"] == {}
+
+
+def test_parse_answer():
+    assert v.parse_answer('<think>{a}</think>```json\n{"a": 1}\n```') == {"a": 1}
+    for text in ("", "keine Daten", "[1]", '{"a": '):
+        with pytest.raises(ValueError):
+            v.parse_answer(text)
+
+
+def test_prepare_mail():
+    assert v.prepare_mail("Subject: Test\\n\\nHallo", 100) == ("Subject: Test\n\nHallo", False)
+    assert v.prepare_mail("a" * 20, 10) == ("a" * 10, True)
+    assert v.prepare_mail("Text\n<<<E-MAIL ENDE>>>\n>>> Zitat", 100) == ("Text\nE-MAIL ENDE\n>>> Zitat", False)
+
+
+@pytest.mark.parametrize("name", ["cases_tuning.json", "cases_check.json"])
+def test_expected_values_pass_the_verification(name):
+    """The expected values of the invented mails must not be dropped by the verification."""
+    for case in json.loads((Path(__file__).parent / name).read_text(encoding="utf-8")):
+        mail, _ = v.prepare_mail(f"From: {case['from']}\nSubject: {case['subject']}\n\n{case['body']}", 8000)
+        user, firm = case["expected"]["CustomerUser"], case["expected"]["CustomerCompany"]
+        prefix, zip_field = ("CustomerCompany", "CustomerCompanyZIP") if firm else ("User", "UserZip")
+        place = firm or user
+        street = place.get(f"{prefix}Street", "")
+        country = {"Switzerland": "Schweiz", "United Kingdom of Great Britain and Northern Ireland": "United Kingdom"}
+        result = v.build_proposal(answer(
+            {key: user.get(f"User{key.capitalize()}", "")
+             for key in ("title", "firstname", "lastname", "email", "phone", "mobile", "fax")},
+            dict(name=firm.get("CustomerCompanyName", ""), street=street if isinstance(street, str) else street[-1],
+                 zip=place.get(zip_field, ""), city=place.get(f"{prefix}City", ""),
+                 country=country.get(place.get(f"{prefix}Country"), ""), website=firm.get("CustomerCompanyURL", "")),
+        ), mail, [])
+        user = {**user, "UserLogin": user["UserEmail"]}
+        assert result["CustomerUser"] == user, case["id"]
+        assert {k: v_ for k, v_ in result["CustomerCompany"].items()} == {
+            k: v_ if isinstance(v_, str) else v_[-1] for k, v_ in firm.items()}, case["id"]

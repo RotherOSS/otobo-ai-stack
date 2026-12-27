@@ -1,0 +1,178 @@
+[
+  {
+    "id": "schweiz",
+    "about": "Schweizer Signatur mit Durchwahl und Zentrale",
+    "from": "Reto Ammann <reto.ammann@ammann-uhren.example>",
+    "subject": "Lizenzverlängerung",
+    "body": "Grüezi\n\nGerne möchten wir unsere Lizenz verlängern. Was benötigen Sie von uns?\n\nFreundliche Grüsse\nReto Ammann\nLeiter Informatik\n\nAmmann Uhren AG\nSeestrasse 45\nCH-8002 Zürich\nSchweiz\nTelefon +41 44 000 11 22\nMobile +41 79 000 33 44",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Reto",
+        "UserLastname": "Ammann",
+        "UserEmail": "reto.ammann@ammann-uhren.example",
+        "UserPhone": "+41 44 000 11 22",
+        "UserMobile": "+41 79 000 33 44"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Ammann Uhren AG",
+        "CustomerCompanyStreet": "Seestrasse 45",
+        "CustomerCompanyZIP": "8002",
+        "CustomerCompanyCity": "Zürich",
+        "CustomerCompanyCountry": "Switzerland"
+      },
+      "OtherPeople": []
+    }
+  },
+  {
+    "id": "weiterleitung-ohne-signatur",
+    "about": "Weitergeleitet, Original ohne Signatur",
+    "from": "Tobias Brandt <tobias.brandt@unser-support.example>",
+    "subject": "Fwd: Frage zum Export",
+    "body": "Zur Info, bitte Ticket dazu.\n\n---------- Forwarded message ---------\nVon: Claudia Reuter <claudia.reuter@reuter-verlag.example>\nDate: Di., 15. Dez. 2026 um 16:40 Uhr\nSubject: Frage zum Export\nTo: Tobias Brandt <tobias.brandt@unser-support.example>\n\nHallo Herr Brandt,\nwie exportiere ich alle Adressen auf einmal?\nLG Claudia Reuter",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Claudia",
+        "UserLastname": "Reuter",
+        "UserEmail": "claudia.reuter@reuter-verlag.example"
+      },
+      "CustomerCompany": {},
+      "OtherPeople": []
+    }
+  },
+  {
+    "id": "behoerde",
+    "about": "Behörde ohne Rechtsform, Raumangabe und Funktionspostfach",
+    "from": "\"Schuster, Rainer (Amt 12)\" <rainer.schuster@stadt-neuenfels.example>",
+    "subject": "Störungsmeldung",
+    "body": "Sehr geehrte Damen und Herren,\n\ndie Telefonanlage im Rathaus ist seit 8 Uhr gestört.\n\nMit freundlichen Grüßen\nIm Auftrag\n\nRainer Schuster\n\nStadt Neuenfels\nAmt für Digitalisierung\nRathausplatz 1, Zimmer 204\n99084 Erfurt\nTelefon: 0361 0000-1204\nTelefax: 0361 0000-1299\nE-Mail: rainer.schuster@stadt-neuenfels.example\nInternet: www.stadt-neuenfels.example",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Rainer",
+        "UserLastname": "Schuster",
+        "UserEmail": "rainer.schuster@stadt-neuenfels.example",
+        "UserPhone": "0361 0000-1204",
+        "UserFax": "0361 0000-1299"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Stadt Neuenfels",
+        "CustomerCompanyStreet": [
+          "Rathausplatz 1",
+          "Rathausplatz 1, Zimmer 204"
+        ],
+        "CustomerCompanyZIP": "99084",
+        "CustomerCompanyCity": "Erfurt",
+        "CustomerCompanyURL": "www.stadt-neuenfels.example"
+      },
+      "OtherPeople": []
+    }
+  },
+  {
+    "id": "konzern-zwei-firmen",
+    "about": "Signatur nennt Firma und Muttergesellschaft",
+    "from": "Isabel Moreno <isabel.moreno@lumen-technik.example>",
+    "subject": "Schnittstelle",
+    "body": "Hallo Support,\n\ndie Schnittstelle liefert seit dem Update leere Antworten.\n\nViele Grüße\nIsabel Moreno\nSoftwareentwicklung\n\nLumen Technik GmbH\nEin Unternehmen der Aurora Holding SE\nLichtweg 5 · 01067 Dresden\nT +49 (0) 351 0000 780 · M +49 (0) 171 3920045\nisabel.moreno@lumen-technik.example · lumen-technik.example\n\nSitz der Gesellschaft: Dresden, Geschäftsführung: Paul Sommer, Greta Lind",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Isabel",
+        "UserLastname": "Moreno",
+        "UserEmail": "isabel.moreno@lumen-technik.example",
+        "UserPhone": "+49 (0) 351 0000 780",
+        "UserMobile": "+49 (0) 171 3920045"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Lumen Technik GmbH",
+        "CustomerCompanyStreet": "Lichtweg 5",
+        "CustomerCompanyZIP": "01067",
+        "CustomerCompanyCity": "Dresden",
+        "CustomerCompanyURL": "lumen-technik.example"
+      },
+      "OtherPeople": [
+        "Paul Sommer",
+        "Greta Lind"
+      ]
+    }
+  },
+  {
+    "id": "dritte-firma-im-text",
+    "about": "Im Text steht die Anschrift eines Lieferanten",
+    "from": "Hanna Seidel <hanna.seidel@seidel-moebel.example>",
+    "subject": "Falsche Lieferadresse",
+    "body": "Guten Tag,\n\ndie Lieferung ging leider an unseren Lieferanten:\nHolzwerke Tannental GmbH, Waldweg 2, 87435 Kempten, Tel. 0831 0000-20.\n\nBitte korrigieren Sie die Adresse in Ihrem System.\n\nMit freundlichen Grüßen\nHanna Seidel\nSeidel Möbel OHG",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Hanna",
+        "UserLastname": "Seidel",
+        "UserEmail": "hanna.seidel@seidel-moebel.example"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Seidel Möbel OHG"
+      },
+      "OtherPeople": []
+    }
+  },
+  {
+    "id": "antwort-in-kette",
+    "about": "Zwei fremde Personen in der zitierten Kette",
+    "from": "Frank Oster <frank.oster@oster-druck.example>",
+    "subject": "AW: AW: Zertifikat abgelaufen",
+    "body": "Hallo,\n\ndas Zertifikat ist nun auch bei uns abgelaufen, bitte erneuern.\n\nGruß\nFrank Oster\nOster Druck KG, Kassel\nTel. 0561 0000 77\n\nVon: Julia Thoma <julia.thoma@thoma-werbung.example>\nGesendet: Freitag, 11. Dezember 2026 13:20\nAn: Frank Oster\nBetreff: AW: Zertifikat abgelaufen\n\nHi Frank, bei uns kam dieselbe Meldung.\n\nJulia Thoma\nThoma Werbung GmbH\nHauptstraße 60\n34117 Kassel\nTel. 0561 0000 88",
+    "expected": {
+      "CustomerUser": {
+        "UserFirstname": "Frank",
+        "UserLastname": "Oster",
+        "UserEmail": "frank.oster@oster-druck.example",
+        "UserPhone": "0561 0000 77"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Oster Druck KG",
+        "CustomerCompanyCity": "Kassel"
+      },
+      "OtherPeople": [
+        "Julia Thoma"
+      ]
+    }
+  },
+  {
+    "id": "kontaktformular",
+    "about": "Nachricht eines Webformulars, Absender ist das System",
+    "from": "Webformular <noreply@unser-support.example>",
+    "subject": "Neue Kontaktanfrage",
+    "body": "Es wurde eine neue Anfrage über das Kontaktformular gesendet.\n\nAnrede: Frau\nVorname: Beate\nNachname: Kornfeld\nFirma: Kornfeld Gartenbau\nE-Mail: info@kornfeld-garten.example\nTelefon: 089 99998-321\nPLZ/Ort: 85354 Freising\n\nNachricht:\nBitte rufen Sie mich wegen eines Wartungsvertrags zurück.",
+    "expected": {
+      "CustomerUser": {
+        "UserTitle": "Frau",
+        "UserFirstname": "Beate",
+        "UserLastname": "Kornfeld",
+        "UserEmail": "info@kornfeld-garten.example",
+        "UserPhone": "089 99998-321"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Kornfeld Gartenbau",
+        "CustomerCompanyZIP": "85354",
+        "CustomerCompanyCity": "Freising"
+      },
+      "OtherPeople": []
+    }
+  },
+  {
+    "id": "nur-funktion",
+    "about": "Team statt Person, Firma vorhanden",
+    "from": "IT-Service <it@bergmann-pflege.example>",
+    "subject": "Passwort zurücksetzen",
+    "body": "Hallo,\n\nbitte setzen Sie das Passwort für unseren Zugang zurück.\n\nIhr IT-Service Team\n\nBergmann Pflegedienst gGmbH\nKirchgasse 11\n55116 Mainz\n06131 0000-15",
+    "expected": {
+      "CustomerUser": {
+        "UserEmail": "it@bergmann-pflege.example",
+        "UserPhone": "06131 0000-15"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Bergmann Pflegedienst gGmbH",
+        "CustomerCompanyStreet": "Kirchgasse 11",
+        "CustomerCompanyZIP": "55116",
+        "CustomerCompanyCity": "Mainz"
+      },
+      "OtherPeople": []
+    }
+  }
+]

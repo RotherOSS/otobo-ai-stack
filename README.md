@@ -34,7 +34,18 @@ It supports Tickets, FAQ and Documentation.
 Copy the RAG definition to your RAG definition folder.
 
 ```bash
-cp -r rags_examples/default rags
+mkdir -p rags
+cp -r rags_examples/default rags/
+```
+
+There are further, optional examples for single functions of OTOBO. Copy them in addition to `default`, if you use the function:
+
+| RAG definition | Used by |
+| --- | --- |
+| `extract_customer_user` | OTOBO package AgentCustomerUserQuickAdd: contact data from an email for a new customer and customer user, see [README](rags_examples/extract_customer_user/README.md) |
+
+```bash
+cp -r rags_examples/extract_customer_user rags/
 ```
 
 All RAG definitions placed here are exposed at the web service.
@@ -264,6 +275,7 @@ src/
 └── ...
 rags_examples/         ← reference implementations
 ├── default/
+├── extract_customer_user/
 └── ...
 ```
 
