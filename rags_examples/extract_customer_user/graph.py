@@ -65,15 +65,18 @@ def get_answer(mail: str) -> tuple[dict | None, str]:
     """Returns the answer of the model, or None and the reason."""
 
     code = "EmptyMail"
+    stuck_fields = set()
     for attempt in range(ATTEMPTS if mail else 0):
         # The messages of the exceptions may contain parts of the mail. Therefore only their type is
         # logged, and the new exception is raised outside of the except block.
         unreachable = None
+        cut_answer = None
         try:
             # The first attempt is reproducible. Repeating it unchanged would give the same answer again.
-            return verification.parse_answer(ask_model(mail, OWN_DOMAINS, temperature=0.3 * attempt)), ""
-        except LengthFinishReasonError:
+            return verification.parse_answer(ask_model(mail, OWN_DOMAINS, 0.3 * attempt, stuck_fields)), ""
+        except LengthFinishReasonError as error:
             code = "AnswerTooLong"
+            cut_answer = error.completion.choices[0].message.content or ""
         except ValueError:
             code = "InvalidAnswer"
         except Exception as error:
@@ -82,6 +85,18 @@ def get_answer(mail: str) -> tuple[dict | None, str]:
         if unreachable:
             logger.error(f"extract_customer_user: language model failed ({unreachable})")
             raise RuntimeError(f"extract_customer_user: language model failed ({unreachable})")
+
+        # Sometimes the model repeats itself endlessly within one field, mostly if the mail does not contain the value.
+        # Everything before is usable. If something is still missing, the model is asked again without this field.
+        if cut_answer is not None:
+            answer, stuck_field = verification.parse_cut_answer(cut_answer)
+            place = stuck_field or "no field"
+            if answer is not None:
+                logger.info(f"extract_customer_user: answer too long ({place}), but person and company are complete")
+                return answer, ""
+            if stuck_field:
+                stuck_fields.add(stuck_field)
+            logger.warning(f"extract_customer_user: answer too long ({place})")
         logger.warning(f"extract_customer_user: attempt {attempt + 1} without usable answer ({code})")
 
     return None, code

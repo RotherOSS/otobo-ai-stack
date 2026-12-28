@@ -36,22 +36,29 @@ def _strings(*names: str) -> dict:
     }
 
 
-# The language model must answer in this form. Unknown values are empty strings.
-ANSWER_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "is_forwarded": {"type": "boolean"},
-        "requester": _strings("title", "firstname", "lastname", "email", "phone", "mobile", "fax"),
-        "company": _strings("name", "street", "zip", "city", "country", "website"),
-        "other_people": {"type": "array", "maxItems": 10, "items": _strings("name", "email")},
-    },
-    "required": ["is_forwarded", "requester", "company", "other_people"],
-    "additionalProperties": False,
-}
+def _answer_schema(without: set[str]) -> dict:
+    """The language model must answer in this form. Unknown values are empty strings."""
+
+    requester = ("title", "firstname", "lastname", "email", "phone", "mobile", "fax")
+    company = ("name", "street", "zip", "city", "country", "website")
+    return {
+        "type": "object",
+        "properties": {
+            "is_forwarded": {"type": "boolean"},
+            "requester": _strings(*(name for name in requester if name not in without)),
+            "company": _strings(*(name for name in company if name not in without)),
+            "other_people": {"type": "array", "maxItems": 10, "items": _strings("name", "email")},
+        },
+        "required": ["is_forwarded", "requester", "company", "other_people"],
+        "additionalProperties": False,
+    }
 
 
-def ask_model(mail: str, own_domains: list[str], temperature: float = 0) -> str:
-    """Sends the mail to the configured language model and returns its raw answer."""
+def ask_model(mail: str, own_domains: list[str], temperature: float = 0, without: set[str] = frozenset()) -> str:
+    """Sends the mail to the configured language model and returns its raw answer.
+
+    The fields in "without" are not asked for.
+    """
 
     system = SYSTEM_PROMPT
     if own_domains:
@@ -66,7 +73,7 @@ def ask_model(mail: str, own_domains: list[str], temperature: float = 0) -> str:
         max_tokens=1500,
         response_format={
             "type": "json_schema",
-            "json_schema": {"name": "extract_customer_user", "strict": True, "schema": ANSWER_SCHEMA},
+            "json_schema": {"name": "extract_customer_user", "strict": True, "schema": _answer_schema(without)},
         },
     )
     return model.invoke([

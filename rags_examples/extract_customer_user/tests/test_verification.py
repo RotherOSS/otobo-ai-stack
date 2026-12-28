@@ -263,6 +263,33 @@ def test_reply_without_own_text():
     assert v.newest_message("From: Eva Meier <eva.meier@meier-bau.example>\nSubject: AW: Test\n\n> Hallo") == ""
 
 
+COMPLETE = answer(
+    dict(firstname="Eva", lastname="Meier", phone='0351 "12" \\'), dict(name="Meier Bau GmbH", city="Dresden"),
+    is_forwarded=True, other_people=[dict(name="Maxim Zitat", email=""), dict(name="Anna Beispiel", email="")],
+)
+
+
+@pytest.mark.parametrize("last, garbage, usable, stuck, people", [
+    ('"email": "', "", True, "email", 0),                 # first of the other people
+    ('"Anna Beispiel', " Anna Beispiel" * 50, True, "name", 1),
+    ('"other_people": [', "\n" * 500, True, "", 0),
+    ('"city": "Dresden"', " " * 500, False, "", 0),
+    ('"city": "', "0" * 500, False, "city", 0),
+    ('"phone": "', "0000-" * 100, False, "phone", 0),
+    ('"phone": "', "0\\", False, "phone", 0),
+    ('"is_forwarded": ', "", False, "", 0),
+])
+def test_cut_answer(last, garbage, usable, stuck, people):
+    text = json.dumps(COMPLETE)
+    result = v.parse_cut_answer(text[:text.index(last) + len(last)] + garbage)
+    expected = {**COMPLETE, "other_people": COMPLETE["other_people"][:people]} if usable else None
+    assert result == (expected, stuck)
+
+
+def test_empty_cut_answer():
+    assert v.parse_cut_answer("") == (None, "")
+
+
 def test_people_of_older_messages_are_kept():
     first = answer(dict(firstname="Maxim", lastname="Zitat", email="maxim@zitat.example"))
     merged = v.merge_people(answer(dict(firstname="Eva", lastname="Meier", email="eva.meier@meier-bau.example")), first)

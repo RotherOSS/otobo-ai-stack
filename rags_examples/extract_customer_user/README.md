@@ -104,6 +104,8 @@ The country does not have to be written in the email. It is only proposed togeth
 
 If the evidence is contradictory, there is no salutation.
 
+Language models sometimes repeat themselves endlessly within one field. The answer is then cut. If person and company are already complete, the answer is used. Otherwise, the model is asked again without this field, and the value is missing in the proposal. The log contains the name of the field, but not its content.
+
 If the model does not return a usable answer after three attempts, `generation` only contains an error, for example `{"Version": 1, "Error": "AnswerTooLong"}`:
 
 | Error | Meaning |

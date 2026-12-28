@@ -135,6 +135,49 @@ def parse_answer(answer: str) -> dict:
     return data
 
 
+def parse_cut_answer(answer: str) -> tuple[dict | None, str]:
+    """Reads an answer which was cut at the maximum length because the model got stuck.
+
+    Returns the answer if person and company are complete, otherwise None. The second value is the name of the
+    field in which the model got stuck, or an empty string.
+    """
+
+    def section(name: str):
+        match = re.search(rf'"{name}"\s*:\s*(?={{)', answer)
+        if not match:
+            return None
+        try:
+            return json.JSONDecoder().raw_decode(answer, match.end())[0]
+        except ValueError:
+            return None
+
+    # The last field has an opening quotation mark, but no closing one.
+    stuck = re.search(r'"(\w+)"\s*:\s*"(?:[^"\\]|\\.)*\\?\Z', answer)
+    requester, company = section("requester"), section("company")
+    data = None
+    if requester is not None and company is not None:
+        data = {
+            "is_forwarded": re.search(r'"is_forwarded"\s*:\s*true', answer) is not None,
+            "requester": requester,
+            "company": company,
+            "other_people": _complete_people(answer),
+        }
+    return data, stuck[1] if stuck else ""
+
+
+def _complete_people(answer: str) -> list[dict]:
+    match = re.search(r'"other_people"\s*:\s*\[', answer)
+    people = []
+    position = match.end() if match else len(answer)
+    while person := re.compile(r"[\s,]*(?={)").match(answer, position):
+        try:
+            entry, position = json.JSONDecoder().raw_decode(answer, person.end())
+        except ValueError:
+            break
+        people.append(entry)
+    return people
+
+
 def newest_message(mail: str) -> str:
     """Returns a reply without the older messages below it. Returns an empty string if the mail is no such reply."""
 
