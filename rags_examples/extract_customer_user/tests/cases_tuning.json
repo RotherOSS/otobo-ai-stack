@@ -19,6 +19,7 @@
         "CustomerCompanyStreet": "Industriestraße 14",
         "CustomerCompanyZIP": "70565",
         "CustomerCompanyCity": "Stuttgart",
+        "CustomerCompanyCountry": "Germany",
         "CustomerCompanyURL": "www.krueger-metallbau.example"
       },
       "OtherPeople": [
@@ -118,7 +119,8 @@
         "CustomerCompanyName": "Demir Elektrotechnik e.K.",
         "CustomerCompanyStreet": "Hanauer Landstraße 200",
         "CustomerCompanyZIP": "60314",
-        "CustomerCompanyCity": "Frankfurt am Main"
+        "CustomerCompanyCity": "Frankfurt am Main",
+        "CustomerCompanyCountry": "Germany"
       },
       "OtherPeople": [
         "Oliver Staub"

@@ -85,6 +85,7 @@
         "CustomerCompanyStreet": "Lichtweg 5",
         "CustomerCompanyZIP": "01067",
         "CustomerCompanyCity": "Dresden",
+        "CustomerCompanyCountry": "Germany",
         "CustomerCompanyURL": "lumen-technik.example"
       },
       "OtherPeople": [

@@ -106,6 +106,35 @@ def test_zip_without_country(value, expected):
     assert result["CustomerCompany"]["CustomerCompanyZIP"] == expected
 
 
+@pytest.mark.parametrize("line, requester, zip_code, expected", [
+    ("D-01067 Dresden", {}, "01067", "Germany"),
+    ("A\u20131010 Wien, Tel. +49 351 0000-12", dict(phone="+49 351 0000-12"), "1010", "Austria"),
+    ("01067 Dresden, Tel. +49 (0)351 0000-12", dict(phone="+49 (0)351 0000-12"), "01067", "Germany"),
+    ("01067 Dresden, Tel. 0049 351 0000-12", dict(phone="0049 351 0000-12"), "01067", "Germany"),
+    ("01067 Dresden, eva@meier-bau.de", dict(email="eva@meier-bau.de"), "01067", "Germany"),
+    ("8002 Z\u00fcrich, +41 44 000 11 22", dict(phone="+41 44 000 11 22"), "8002", "Switzerland"),
+    ("9490 Vaduz, +423 000 11 22", dict(phone="+423 000 11 22"), "9490", "Liechtenstein"),
+    ("01067 Dresden, Tel. 0351 0000-12", dict(phone="0351 0000-12"), "01067", ""),       # no country code
+    ("01067 Dresden, eva@meier-bau.com", dict(email="eva@meier-bau.com"), "01067", ""),  # says nothing
+    ("1010 Wien, eva@meier-bau.de", dict(email="eva@meier-bau.de"), "1010", ""),         # does not fit to the zip code
+    ("75001 Paris, +33 100001122, eva@meier-bau.de", dict(phone="+33 100001122", email="eva@meier-bau.de"), "75001", ""),
+    ("01067 Dresden, +1 212 0001122, eva@meier-bau.de", dict(phone="+1 212 0001122", email="eva@meier-bau.de"), "01067", ""),
+    ("Tel. +49 351 0000-12", dict(phone="+49 351 0000-12"), "", ""),                     # no address
+])
+def test_derived_country(line, requester, zip_code, expected):
+    result = v.build_proposal(answer(requester, dict(name="Meier Bau GmbH", zip=zip_code)), f"Meier Bau GmbH\n{line}", [])
+    assert result["CustomerCompany"].get("CustomerCompanyCountry", "") == expected
+    assert ({"Field": "CustomerCompanyCountry", "Code": "CountryDerived"} in result["Hints"]) == bool(expected)
+
+
+def test_derived_country_replaces_an_invented_one():
+    mail = "Meier Bau GmbH\n01067 Dresden\nTel. +49 351 0000-12"
+    company = dict(name="Meier Bau GmbH", zip="01067", country="Deutschland")
+    result = v.build_proposal(answer(dict(phone="+49 351 0000-12"), company), mail, [])
+    assert result["CustomerCompany"]["CustomerCompanyCountry"] == "Germany"
+    assert result["Hints"] == [{"Field": "CustomerCompanyCountry", "Code": "CountryDerived"}]
+
+
 def test_title_without_numbers():
     mail = "From: Eva Meier (Amt 12) <eva.meier@meier-bau.example>\n\nDr. Eva Meier"
     assert v.build_proposal(answer(dict(title="Amt 12")), mail, [])["CustomerUser"] == {}
@@ -123,7 +152,8 @@ def test_own_address_and_sender():
 
 def test_private_person_gets_the_address():
     result = v.build_proposal(answer(company=dict(street="Gartenweg 3", zip="01067", city="Dresden")), MAIL, [])
-    assert result["CustomerUser"] == {"UserStreet": "Gartenweg 3", "UserZip": "01067", "UserCity": "Dresden"}
+    assert result["CustomerUser"] == {"UserStreet": "Gartenweg 3", "UserZip": "01067", "UserCity": "Dresden",
+                                      "UserCountry": "Germany"}
     assert result["CustomerCompany"] == {}
 
 

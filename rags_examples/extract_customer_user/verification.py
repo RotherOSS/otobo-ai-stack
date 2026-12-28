@@ -17,7 +17,7 @@
 Turns the answer of the language model into a checked proposal for OTOBO.
 
 Language models can invent values. Therefore every value has to be found in the mail,
-otherwise it is dropped. This module has no dependencies and never logs anything.
+otherwise it is dropped. Only the country may be derived, by fixed rules and not by the model. This module has no dependencies and never logs anything.
 """
 
 import json
@@ -55,6 +55,24 @@ COUNTRIES = {
         "großbritannien", "vereinigtes königreich", "united kingdom", "uk", "great britain", "england",
     ),
     "United States of America": ("usa", "united states", "united states of america", "vereinigte staaten"),
+}
+
+# Evidence for the country, if it is not part of the mail: country code of the phone numbers, top level domain,
+# old prefix of the zip code, and the form which the zip code must have.
+COUNTRY_EVIDENCE = {
+    "Germany": ("49", "de", ("D", "DE"), r"\d{5}"),
+    "Austria": ("43", "at", ("A", "AT"), r"\d{4}"),
+    "Switzerland": ("41", "ch", ("CH",), r"\d{4}"),
+    "Liechtenstein": ("423", "li", ("FL", "LI"), r"\d{4}"),
+    "Luxembourg": ("352", "lu", ("L", "LU"), r"\d{4}"),
+    "Netherlands (Kingdom of the)": ("31", "nl", ("NL",), r"\d{4} ?[A-Z]{2}"),
+    "Belgium": ("32", "be", ("B", "BE"), r"\d{4}"),
+    "France": ("33", "fr", ("F", "FR"), r"\d{5}"),
+    "Italy": ("39", "it", ("I", "IT"), r"\d{5}"),
+    "Spain": ("34", "es", (), r"\d{5}"),
+    "Poland": ("48", "pl", ("PL",), r"\d{2}-\d{3}"),
+    "Czechia": ("420", "cz", ("CZ",), r"\d{3} ?\d{2}"),
+    "Denmark": ("45", "dk", ("DK",), r"\d{4}"),
 }
 
 REQUIRED = {
@@ -150,6 +168,14 @@ def build_proposal(answer: dict, mail: str, own_domains: list[str], truncated: b
         f"{prefix}City": checked(f"{prefix}City", company["city"], _contains(prose, company["city"])),
         f"{prefix}Country": country or checked(f"{prefix}Country", company["country"], False),
     }
+    if not address[f"{prefix}Country"]:
+        numbers = [user["UserPhone"], user["UserMobile"], user["UserFax"]]
+        address[f"{prefix}Country"] = _derived_country(address[zip_field], prose, numbers, email)
+        if address[f"{prefix}Country"]:
+            # The model may have invented the same country, one hint is enough.
+            hints = [hint for hint in hints if hint["Field"] != f"{prefix}Country"]
+            hints.append({"Field": f"{prefix}Country", "Code": "CountryDerived"})
+
     firm = {}
     if name:
         website = company["website"]
@@ -250,6 +276,32 @@ def _contains_url(text: str, value: str) -> bool:
 def _country(value: str) -> str:
     value = value.casefold()
     return next((name for name, spellings in COUNTRIES.items() if value in spellings), "")
+
+
+def _derived_country(zip_code: str, prose: str, numbers: list[str], email: str) -> str:
+    """Returns the country of an address if the evidence is unambiguous, otherwise an empty string."""
+
+    if not zip_code:
+        return ""
+
+    # "D-01067" next to the city is the best evidence.
+    match = re.search(r"\b([A-Z]{1,2})\s?[-\u2013]\s?" + re.escape(zip_code) + r"\b", prose)
+    found = {name for name, evidence in COUNTRY_EVIDENCE.items() if match and match[1] in evidence[2]}
+
+    if not found:
+        domain = email.casefold().rpartition(".")[2]
+        codes = [re.sub(r"\D", "", number) for number in numbers if re.match(r"\s*\(?\s*(?:\+|00)", number)]
+        codes = [code.removeprefix("00") for code in codes]
+
+        # A number or a domain of a country which is not in the list is evidence against the others.
+        for code in codes:
+            found.add(next((name for name, evidence in COUNTRY_EVIDENCE.items() if code.startswith(evidence[0])), ""))
+        found.update(name for name, evidence in COUNTRY_EVIDENCE.items() if domain == evidence[1])
+
+    if len(found) != 1:
+        return ""
+    name = found.pop()
+    return name if name and re.fullmatch(COUNTRY_EVIDENCE[name][3], zip_code) else ""
 
 
 def _domain_is_own(email: str, own_domains: list[str]) -> bool:

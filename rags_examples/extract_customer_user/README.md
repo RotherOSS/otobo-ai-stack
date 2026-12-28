@@ -86,8 +86,11 @@ The line `From:` is optional, but the result is worse without it. It is missing 
 | `NotInMail` | The model returned a value which is not part of the email. It was dropped. |
 | `NoFaxNumber` | A number was returned as fax number, but it is not labeled as such in the email. It was dropped. |
 | `SenderDiffers` | The recognized address is not the sender, for example in a forwarded email. |
+| `CountryDerived` | The email contains no country. It was derived from the prefix of the zip code (`D-`), the country code of the phone numbers or the domain of the email address, see below. |
 | `OwnDomain` | The address belongs to your own organization. It was dropped, together with the other data of this person. |
 | `MailTruncated` | The email was too long and has been cut. |
+
+The country is the only value which does not have to be written in the email. It is only proposed together with a zip code, and only if the evidence points to exactly one country and the form of the zip code fits to it. A generic domain such as `.com` or a phone number without country code says nothing. This works for Germany and its neighbors, Italy, Liechtenstein and Spain.
 
 If the model does not return a usable answer after three attempts, `generation` only contains an error, for example `{"Version": 1, "Error": "AnswerTooLong"}`:
 
