@@ -45,13 +45,15 @@ The model server has to support structured output (`response_format` with a JSON
 docker compose exec rag python src/rags/extract_customer_user/evaluate.py
 ```
 
-The script sends 20 invented German emails from `tests/` to the service and compares every field with the expected result. "missing" means that an agent has to enter the value. "wrong" is the more important error, because somebody has to notice it.
+The script sends 21 invented German emails from `tests/` to the service and compares every field with the expected result. "missing" means that an agent has to enter the value. "wrong" is the more important error, because somebody has to notice it.
 
 `cases_tuning.json` was used to tune the prompt. `cases_check.json` is only used as a check, please do not adapt the prompt to these emails.
 
 The checks without a language model are run by `pytest tests/`. pytest is not part of the image.
 
-20 emails are not enough for a reliable error rate. The result depends on the language model, therefore run the script after changing the model.
+The answers of a language model may differ, even if the same email is sent again. `--repeat 5` sends every email five times.
+
+21 emails are not enough for a reliable error rate. The result depends on the language model, therefore run the script after changing the model.
 
 ## API
 
@@ -81,6 +83,8 @@ The line `From:` is optional, but the result is worse without it. It is missing 
 }
 ```
 
+In a reply, the model sometimes returns the author of an older message below it. In this case the flow asks the model again, only with the newest message. Forwarded emails are recognized by their subject and are always evaluated completely.
+
 | Hint | Meaning |
 | --- | --- |
 | `NotInMail` | The model returned a value which is not part of the email. It was dropped. |
@@ -90,7 +94,15 @@ The line `From:` is optional, but the result is worse without it. It is missing 
 | `OwnDomain` | The address belongs to your own organization. It was dropped, together with the other data of this person. |
 | `MailTruncated` | The email was too long and has been cut. |
 
-The country is the only value which does not have to be written in the email. It is only proposed together with a zip code, and only if the evidence points to exactly one country and the form of the zip code fits to it. A generic domain such as `.com` or a phone number without country code says nothing. This works for Germany and its neighbors, Italy, Liechtenstein and Spain.
+The country does not have to be written in the email. It is only proposed together with a zip code, and only if the evidence points to exactly one country and the form of the zip code fits to it. A generic domain such as `.com` or a phone number without country code says nothing. This works for Germany and its neighbors, Italy, Liechtenstein and Spain.
+
+`UserTitle` contains salutation and academic title, for example `Frau Dr.`. The salutation is never derived from the first name. It is only proposed if the email contains clear evidence:
+
+- a line such as `Anrede: Frau`
+- the salutation in front of the full name, or in a greeting such as `Sehr geehrte Frau Vogt` in an older message
+- pronouns next to the name, for example `(sie/ihr)` or `she/her`
+
+If the evidence is contradictory, there is no salutation.
 
 If the model does not return a usable answer after three attempts, `generation` only contains an error, for example `{"Version": 1, "Error": "AnswerTooLong"}`:
 

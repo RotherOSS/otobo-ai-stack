@@ -85,6 +85,7 @@ def main() -> int:
     parser.add_argument("--flow", default="extract_customer_user", help="name of the folder below rags/")
     parser.add_argument("--set", choices=CASES, action="append", help="default: all sets")
     parser.add_argument("--case", action="append", help="only the case with this id")
+    parser.add_argument("--repeat", type=int, default=1, help="how often each mail is sent, as answers may differ")
     parser.add_argument("--timeout", type=int, default=600, help="seconds per mail")
     options = parser.parse_args()
 
@@ -96,6 +97,7 @@ def main() -> int:
     for name in options.set or CASES:
         cases = json.loads((Path(__file__).parent / "tests" / name).read_text(encoding="utf-8"))
         cases = [case for case in cases if not options.case or case["id"] in options.case]
+        cases = cases * options.repeat
         if not cases:
             continue
         totals = [0, 0, 0]

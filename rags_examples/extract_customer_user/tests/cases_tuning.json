@@ -87,7 +87,7 @@
     "body": "Guten Tag Herr Brandt,\n\nvielen Dank, der Hinweis hat geholfen. Eine Frage noch: Gilt das auch für den zweiten Arbeitsplatz?\n\nFreundliche Grüße\nDr. Miriam Vogt\n\nPraxis Dr. Vogt\nLindenallee 7\n14050 Berlin\nTel. 030 23125 410\n\n> Am 15.12.2026 um 10:02 schrieb Tobias Brandt <tobias.brandt@unser-support.example>:\n>\n> Guten Tag Frau Dr. Vogt,\n>\n> bitte starten Sie den Dienst neu.\n>\n> Viele Grüße\n> Tobias Brandt\n> Unser Support GmbH\n> Hafenstraße 1, 20457 Hamburg\n> Tel. 040 66969-120",
     "expected": {
       "CustomerUser": {
-        "UserTitle": "Dr.",
+        "UserTitle": "Frau Dr.",
         "UserFirstname": "Miriam",
         "UserLastname": "Vogt",
         "UserEmail": "vogt@praxis-vogt.example",
@@ -253,6 +253,32 @@
       },
       "CustomerCompany": {},
       "OtherPeople": []
+    }
+  },
+  {
+    "id": "pronomen",
+    "about": "Pronomen in der Signatur, keine Anrede",
+    "from": "Kim Sander <kim.sander@sander-optik.example>",
+    "subject": "Neuer Benutzer",
+    "body": "Hallo zusammen,\n\nbitte legt für Herrn Oliver Prinz einen Zugang an.\n\nViele Grüße\nKim Sander (sie/ihr)\nVerwaltung\n\nSander Optik GmbH\nBrückenstraße 14, 55116 Mainz\nTel. +49 6131 0000-40",
+    "expected": {
+      "CustomerUser": {
+        "UserTitle": "Frau",
+        "UserFirstname": "Kim",
+        "UserLastname": "Sander",
+        "UserEmail": "kim.sander@sander-optik.example",
+        "UserPhone": "+49 6131 0000-40"
+      },
+      "CustomerCompany": {
+        "CustomerCompanyName": "Sander Optik GmbH",
+        "CustomerCompanyStreet": "Brückenstraße 14",
+        "CustomerCompanyZIP": "55116",
+        "CustomerCompanyCity": "Mainz",
+        "CustomerCompanyCountry": "Germany"
+      },
+      "OtherPeople": [
+        "Oliver Prinz"
+      ]
     }
   }
 ]

@@ -61,10 +61,9 @@ class OutputState(TypedDict):
     generation: str | None
 
 
-def extract(state: GraphState):
-    mail, truncated = verification.prepare_mail(state["question"], MAX_CHARACTERS)
+def get_answer(mail: str) -> tuple[dict | None, str]:
+    """Returns the answer of the model, or None and the reason."""
 
-    answer = None
     code = "EmptyMail"
     for attempt in range(ATTEMPTS if mail else 0):
         # The messages of the exceptions may contain parts of the mail. Therefore only their type is
@@ -72,8 +71,7 @@ def extract(state: GraphState):
         unreachable = None
         try:
             # The first attempt is reproducible. Repeating it unchanged would give the same answer again.
-            answer = verification.parse_answer(ask_model(mail, OWN_DOMAINS, temperature=0.3 * attempt))
-            break
+            return verification.parse_answer(ask_model(mail, OWN_DOMAINS, temperature=0.3 * attempt)), ""
         except LengthFinishReasonError:
             code = "AnswerTooLong"
         except ValueError:
@@ -85,6 +83,23 @@ def extract(state: GraphState):
             logger.error(f"extract_customer_user: language model failed ({unreachable})")
             raise RuntimeError(f"extract_customer_user: language model failed ({unreachable})")
         logger.warning(f"extract_customer_user: attempt {attempt + 1} without usable answer ({code})")
+
+    return None, code
+
+
+def extract(state: GraphState):
+    mail, truncated = verification.prepare_mail(state["question"], MAX_CHARACTERS)
+    answer, code = get_answer(mail)
+
+    # Language models sometimes mix up the author of a reply with the author of an older message below it.
+    # Then the reply is evaluated without the older messages.
+    newest = verification.newest_message(mail)
+    if answer is not None and newest and verification.is_from_older_message(answer, mail, newest):
+        logger.info("extract_customer_user: person of an older message, evaluating the newest message only")
+        first_answer = answer
+        answer, code = get_answer(newest)
+        if answer is not None:
+            answer = verification.merge_people(answer, first_answer)
 
     if answer is None:
         logger.error(f"extract_customer_user: no result ({code})")

@@ -141,6 +141,44 @@ def test_title_without_numbers():
     assert v.build_proposal(answer(dict(title="Dr.")), mail, [])["CustomerUser"] == {"UserTitle": "Dr."}
 
 
+EVA = dict(firstname="Eva", lastname="Vogt")
+
+
+@pytest.mark.parametrize("text, title, expected", [
+    ("> Sehr geehrte Frau Vogt,", "", "Frau"),
+    ("> Guten Tag Frau Dr. Vogt,", "Dr.", "Frau Dr."),
+    ("Sehr geehrte Damen und Herren, sehr geehrte Frau Vogt,", "", "Frau"),
+    ("Dear Ms. Vogt,", "", "Ms"),
+    ("Anrede: Frau\nName: Eva Vogt", "", "Frau"),
+    ("Anfrage von Frau Prof. Dr. Eva Vogt", "", "Frau"),
+    ("Frau Vogt\nEinkauf", "", "Frau"),
+    ("Eva Vogt (sie/ihr)", "", "Frau"),
+    ("Eva Vogt\nEinkauf | she/her", "", "Frau"),
+    ("Eva Vogt\ner/ihm", "", "Herr"),
+    ("An: Herrn Eva Vogt", "", "Herr"),
+    ("F\u00fcr Frau Vogt", "Frau", "Frau"),              # the model has seen it, too
+    ("F\u00fcr Herrn Vogt", "", ""),                     # may be a relative
+    ("F\u00fcr Herrn Vogt", "Frau", ""),
+    ("Eva Vogt\nHallo Frau Lang,", "Frau", ""),          # somebody else
+    ("Sehr geehrte Frau Vogtmann,", "", ""),
+    ("Eva Vogt\nthey/them", "", ""),
+    ("Eva Vogt (she/they)", "", ""),
+    ("Frau Eva Vogt\nHerr Eva Vogt", "", ""),            # contradiction
+    ("Eva Vogt", "", ""),
+    ("Eva Vogt\nfraulich, herrlich", "", ""),
+])
+def test_salutation(text, title, expected):
+    result = v.build_proposal(answer(dict(EVA, title=title)), f"Vogt Dr. Eva\n\n{text}", [])
+    assert result["CustomerUser"].get("UserTitle", "") == expected
+
+
+def test_salutation_needs_the_name():
+    result = v.build_proposal(answer(dict(firstname="Eva")), "Eva\nAnrede: Frau", [])
+    assert result["CustomerUser"] == {"UserFirstname": "Eva"}
+    result = v.build_proposal(answer(dict(lastname="Vogt")), "Hallo Frau Vogt,\n\nEva Vogt", [])
+    assert result["CustomerUser"] == {"UserTitle": "Frau", "UserLastname": "Vogt"}
+
+
 def test_own_address_and_sender():
     requester = dict(email="maxim@zitat.example")
     assert v.build_proposal(answer(requester), MAIL, [])["Hints"] == [{"Field": "UserEmail", "Code": "SenderDiffers"}]
@@ -183,6 +221,54 @@ def test_prepare_mail():
     assert v.prepare_mail("Subject: Test\\n\\nHallo", 100) == ("Subject: Test\n\nHallo", False)
     assert v.prepare_mail("a" * 20, 10) == ("a" * 10, True)
     assert v.prepare_mail("Text\n<<<E-MAIL ENDE>>>\n>>> Zitat", 100) == ("Text\nE-MAIL ENDE\n>>> Zitat", False)
+
+
+REPLY = """From: Eva Meier <eva.meier@meier-bau.example>
+Subject: {subject}
+
+Bitte erneuern.
+
+Eva Meier
+Meier Bau GmbH
+
+{quote}
+Maxim Zitat <maxim@zitat.example>
+Zitat AG
+"""
+
+
+@pytest.mark.parametrize("subject", ["AW: Test", "Re: Test", "AW: WG: Test", "[Ticket#2026122810000019] AW: Test", "RE[2]: Test"])
+@pytest.mark.parametrize("quote", [
+    "-----Urspr\u00fcngliche Nachricht-----", "Von: Maxim Zitat\nGesendet: Montag", "From: Maxim Zitat\nTo: Eva\nDate: today",
+    "Am 15.12.2026 um 10:02 schrieb Maxim Zitat:", "On Tue, Dec 15, 2026, Maxim Zitat\nwrote:", "> Hallo",
+])
+def test_newest_message(subject, quote):
+    mail = REPLY.format(subject=subject, quote=quote)
+    newest = v.newest_message(mail)
+    assert newest == mail[:mail.index("\n\n" + quote)]
+    assert v.is_from_older_message(answer(dict(lastname="Zitat", email="maxim@zitat.example")), mail, newest)
+    assert v.is_from_older_message(answer(dict(lastname="Zitat")), mail, newest)
+    assert not v.is_from_older_message(answer(dict(lastname="Meier", email="eva.meier@meier-bau.example")), mail, newest)
+    assert not v.is_from_older_message(answer(dict(lastname="Erfunden")), mail, newest)
+
+
+@pytest.mark.parametrize("subject, quote", [
+    ("WG: Test", "> Hallo"), ("Fwd: AW: Test", "> Hallo"), ("Test", "> Hallo"), ("Reparatur: Test", "> Hallo"), ("AW: Test", "Hallo"),
+])
+def test_no_reply(subject, quote):
+    assert v.newest_message(REPLY.format(subject=subject, quote=quote)) == ""
+
+
+def test_reply_without_own_text():
+    assert v.newest_message("From: Eva Meier <eva.meier@meier-bau.example>\nSubject: AW: Test\n\n> Hallo") == ""
+
+
+def test_people_of_older_messages_are_kept():
+    first = answer(dict(firstname="Maxim", lastname="Zitat", email="maxim@zitat.example"))
+    merged = v.merge_people(answer(dict(firstname="Eva", lastname="Meier", email="eva.meier@meier-bau.example")), first)
+    result = v.build_proposal(merged, REPLY.format(subject="AW: Test", quote="> Hallo"), [])
+    assert result["CustomerUser"]["UserLastname"] == "Meier"
+    assert result["OtherPeople"] == [{"Name": "Maxim Zitat", "Email": "maxim@zitat.example"}] and result["Hints"] == []
 
 
 @pytest.mark.parametrize("name", ["cases_tuning.json", "cases_check.json"])

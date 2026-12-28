@@ -17,7 +17,8 @@
 Turns the answer of the language model into a checked proposal for OTOBO.
 
 Language models can invent values. Therefore every value has to be found in the mail,
-otherwise it is dropped. Only the country may be derived, by fixed rules and not by the model. This module has no dependencies and never logs anything.
+otherwise it is dropped. Only the country and the salutation may be derived, by fixed rules and
+not by the model. This module has no dependencies and never logs anything.
 """
 
 import json
@@ -33,6 +34,31 @@ MOBILE = re.compile(r"(?:(?:00)?49|0)1[567]|(?:00)?436[5-9]|(?:00)?417[5-9]")
 # "D-50667" is the old way to write the country in front of the zip code.
 ZIP_COUNTRY = re.compile(r"^(?:D|DE|A|AT|CH|FL|LI|L|LU|B|BE|NL|F|FR|I|IT|PL|CZ|DK)\s?[-\u2013]\s?(?=\d)", re.IGNORECASE)
 FAX_LABEL = re.compile(r"fax|\bf\s*[.:]?\s*(?=[+(\d])", re.IGNORECASE)
+
+# Written forms of the salutation. "Herrn" is the accusative of "Herr".
+SALUTATIONS = {
+    "frau": "Frau", "ms": "Ms", "mrs": "Mrs", "miss": "Ms",
+    "herr": "Herr", "herrn": "Herr", "mr": "Mr",
+}
+FEMALE = ("Frau", "Ms", "Mrs")
+SALUTATION = r"\b(?P<salutation>" + "|".join(SALUTATIONS) + r")\b\.?"
+GREETING = re.compile(
+    r"\b(?:geehrte[rs]?|liebe[rs]?|hallo|guten (?:tag|morgen|abend)|grüß (?:gott|sie)|dear|hello|hi)[, ]*$"
+)
+PRONOUNS = {"Frau": re.compile(r"\b(?:sie ?/ ?ihr|she ?/ ?her)\b"), "Herr": re.compile(r"\b(?:er ?/ ?(?:ihm|ihn|sein)|he ?/ ?him)\b")}
+
+# Subject of a reply, also behind a ticket number in brackets. The first prefix counts: "WG: AW: ..." is forwarded.
+REPLY = re.compile(r"Subject: *(?:\[[^\]\n]*\] *)*(?:AW|Antw|Antwort|RE|SV) *(?:\[\d+\])? *:", re.IGNORECASE)
+# Beginning of an older message below a reply
+QUOTE = re.compile(
+    r"^(?:"
+    r"-{2,} ?(?:Ursprüngliche Nachricht|Original Message|Original-Nachricht) ?-{2,}"
+    r"|\*?(?:Von|From):[^\n]*\n(?:[^\n]*\n){0,3}?\*?(?:Gesendet|Datum|Sent|Date):"
+    r"|(?:Am|On) [^\n]*(?:\n[^\n]*)?\b(?:schrieb|wrote)\b[^\n]*: *$"
+    r"|>"
+    r")",
+    re.MULTILINE | re.IGNORECASE,
+)
 
 # OTOBO stores the English names from Kernel::System::ReferenceData.
 COUNTRIES = {
@@ -109,6 +135,41 @@ def parse_answer(answer: str) -> dict:
     return data
 
 
+def newest_message(mail: str) -> str:
+    """Returns a reply without the older messages below it. Returns an empty string if the mail is no such reply."""
+
+    header, _, body = mail.partition("\n\n")
+    quote = QUOTE.search(body)
+    if not quote or not any(REPLY.match(line) for line in header.split("\n")):
+        return ""
+    newest = body[:quote.start()].strip()
+    return f"{header}\n\n{newest}" if newest else ""
+
+
+def is_from_older_message(answer: dict, mail: str, newest: str) -> bool:
+    """Tells whether the model took a person from an older message instead of the author of the reply."""
+
+    requester = _section(answer, "requester")
+    return any(
+        _contains(mail, requester[key]) and not _contains(newest, requester[key])
+        for key in ("email", "lastname")
+    )
+
+
+def merge_people(answer: dict, first_answer: dict) -> dict:
+    """Keeps the people of the older messages, which are missing in the answer for the newest message."""
+
+    requester = _section(first_answer, "requester")
+    people = first_answer.get("other_people")
+    return {
+        **answer,
+        "other_people": [
+            {"name": f"{requester['firstname']} {requester['lastname']}".strip(), "email": requester["email"]},
+            *(people if isinstance(people, list) else []),
+        ],
+    }
+
+
 def build_proposal(answer: dict, mail: str, own_domains: list[str], truncated: bool = False) -> dict:
     """Checks the values and returns them under the field names of OTOBO."""
 
@@ -137,9 +198,15 @@ def build_proposal(answer: dict, mail: str, own_domains: list[str], truncated: b
 
     # Numbers are part of offices or departments, not of titles.
     title = "" if re.search(r"\d", requester["title"]) else requester["title"]
+    title = checked("UserTitle", title, _contains(prose, title))
+    suggested, academic_title = _split_title(title)
+    if any(requester[key] and not _contains(mail, requester[key]) for key in ("firstname", "lastname")):
+        salutation = ""
+    else:
+        salutation = _salutation(prose, requester["firstname"], requester["lastname"], suggested)
 
     user = {
-        "UserTitle": checked("UserTitle", title, _contains(prose, title)),
+        "UserTitle": f"{salutation} {academic_title}".strip(),
         "UserFirstname": checked("UserFirstname", requester["firstname"], _contains(mail, requester["firstname"])),
         "UserLastname": checked("UserLastname", requester["lastname"], _contains(mail, requester["lastname"])),
         "UserEmail": email,
@@ -276,6 +343,58 @@ def _contains_url(text: str, value: str) -> bool:
 def _country(value: str) -> str:
     value = value.casefold()
     return next((name for name, spellings in COUNTRIES.items() if value in spellings), "")
+
+
+def _split_title(title: str) -> tuple[str, str]:
+    """Splits "Frau Dr." into salutation and academic title."""
+
+    match = re.match(SALUTATION + r"\s*", title, re.IGNORECASE)
+    if not match:
+        return "", title
+    return SALUTATIONS[match["salutation"].casefold()], title[match.end():]
+
+
+def _salutation(prose: str, firstname: str, lastname: str, suggested: str) -> str:
+    """Returns the salutation of a person if the mail contains clear evidence, otherwise an empty string.
+
+    It is never derived from the first name. "Herr Vogt" alone may be a relative or a colleague with the same name.
+    """
+
+    if not lastname:
+        return ""
+
+    first, last = (re.escape(_normalize(name).strip()) for name in (firstname, lastname))
+    name = re.compile(
+        SALUTATION + r" (?:(?:prof|dr|dipl|mag|ing|med|jur|phil|rer|nat|h|c)\b[. -]*)*"
+        + (rf"(?P<firstname>{first} )?" if first else "(?P<firstname>)") + last + r"(?!\w)"
+    )
+    lines = [_normalize(line).strip() for line in prose.split("\n")]
+    found = []
+
+    for index, line in enumerate(lines):
+        # Contact forms: "Anrede: Frau"
+        label = re.match(r"(?:anrede|salutation) ?[:=] ?" + SALUTATION + "$", line)
+        if label:
+            found.append(SALUTATIONS[label["salutation"]])
+
+        for match in name.finditer(line):
+            salutation = SALUTATIONS[match["salutation"]]
+            if (
+                match["firstname"]
+                or match[0] == line
+                or GREETING.search(line[:match.start()])
+                or (suggested and (salutation in FEMALE) == (suggested in FEMALE))
+            ):
+                found.append(salutation)
+
+        # Pronouns next to the name or in one of the two lines below it: "Eva Vogt (sie/ihr)"
+        if re.search(rf"\b{last}\b", line):
+            for salutation, pronouns in PRONOUNS.items():
+                if pronouns.search(" ".join(lines[index:index + 3])):
+                    found.append(salutation)
+
+    # Contradictions are no evidence.
+    return found[0] if len({salutation in FEMALE for salutation in found}) == 1 else ""
 
 
 def _derived_country(zip_code: str, prose: str, numbers: list[str], email: str) -> str:
